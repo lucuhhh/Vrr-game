@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>body{margin:0;overflow:hidden;background:#111;font:16px sans-serif}#hint{position:fixed;top:10px;left:10px;color:white}</style>
+</head>
+<body>
+<div id="hint">VR prototype · B: menu · Trigger: shoot / choose arena</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import {VRButton} from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/webxr/VRButton.js';
+
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x202a35);
+scene.add(new THREE.HemisphereLight(0xbad7ff,0x443322,2));
+const light=new THREE.DirectionalLight(0xffffff,2); light.position.set(3,8,4); scene.add(light);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,100);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true; document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(30,30),new THREE.MeshStandardMaterial({color:0x46534b}));
+floor.rotation.x=-Math.PI/2; scene.add(floor);
+const ray=new THREE.Raycaster(), targets=[], controllers=[];
+let map=0, menu=false, slow=1, audio;
+function sound(freq=150){try{audio??=new AudioContext();let o=audio.createOscillator(),g=audio.createGain();o.frequency.value=freq;g.gain.value=.04;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.08)}catch{}}
+
+function arena(){
+  for(const t of targets)scene.remove(t.group); targets.length=0;
+  floor.material.color.set(map?0x35415b:0x46534b);
+  for(let i=0;i<5;i++){
+    const g=new THREE.Group(); g.position.set((i-2)*1.5,0,-5-(i%2)*1.5);
+    const mat=new THREE.MeshStandardMaterial({color:0x9b7768});
+    const body=new THREE.Mesh(new THREE.CylinderGeometry(.25,.32,.9,12),mat); body.position.y=1.05; g.add(body);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.23,16,12),new THREE.MeshStandardMaterial({color:0xe4c547}));
+    head.position.y=1.7; g.add(head);
+    for(const x of [-.42,.42]){
+      const arm=new THREE.Mesh(new THREE.CylinderGeometry(.09,.12,.75,10),mat); arm.position.set(x,1.12,0); arm.rotation.z=x; g.add(arm);
+    }
+    for(const x of [-.16,.16]){
+      const leg=new THREE.Mesh(new THREE.CylinderGeometry(.12,.14,.75,10),mat); leg.position.set(x,.4,0); g.add(leg);
+    }
+    g.userData={hits:0,down:false}; scene.add(g); targets.push({group:g,head,body});
+  }
+}
+arena();
+
+function shoot(c){
+  sound(110); ray.set(c.getWorldPosition(new THREE.Vector3()),new THREE.Vector3(0,0,-1).applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion())));
+  const hit=ray.intersectObjects(targets.flatMap(t=>[t.head,t.body]),false)[0];
+  if(!hit)return;
+  const t=targets.find(x=>x.head===hit.object||x.body===hit.object); if(!t||t.group.userData.down)return;
+  t.group.userData.hits++; sound(hit.object===t.head?70:220);
+  if(hit.object===t.head||t.group.userData.hits>=2){t.group.userData.down=true;t.group.rotation.x=-1.4;}
+}
+for(let i=0;i<2;i++){
+  const c=renderer.xr.getController(i); scene.add(c); controllers.push(c);
+  const gun=new THREE.Group();
+  const grip=new THREE.Mesh(new THREE.CylinderGeometry(.045,.06,.3,10),new THREE.MeshStandardMaterial({color:0x252a30}));
+  grip.rotation.x=Math.PI/2; gun.add(grip);
+  const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.055,.07,.42,12),new THREE.MeshStandardMaterial({color:0x666b70}));
+  barrel.rotation.x=Math.PI/2; barrel.position.z=-.25; gun.add(barrel); gun.position.set(0,-.04,-.2); c.add(gun);
+  c.addEventListener('selectstart',()=>{if(menu){map=1-map;arena();}else shoot(c)});
+}
+function animate(){
+  for(const c of controllers){
+    const gp=c.userData.gamepad;
+    if(gp?.buttons?.[5]?.pressed&&!c.userData.b){menu=!menu; document.getElementById('hint').textContent=menu?'MENU: pull trigger to switch arena':'VR prototype · B: menu · Trigger: shoot';}
+    if(gp)c.userData.b=!!gp.buttons?.[5]?.pressed;
+  }
+  renderer.render(scene,camera);
+}
+renderer.setAnimationLoop(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body>
+</html>
